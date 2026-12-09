@@ -549,11 +549,18 @@ function renderSongUI() {
     }
 }
 
+// One heading per group, in the order the groups first appear in songs.js
+const groups = {};
 SONGS.forEach(s => {
+    if (!groups[s.group]) {
+        groups[s.group] = document.createElement('optgroup');
+        groups[s.group].label = s.group;
+        ui.select.appendChild(groups[s.group]);
+    }
     const opt = document.createElement('option');
     opt.value = s.id;
     opt.textContent = s.title;
-    ui.select.appendChild(opt);
+    groups[s.group].appendChild(opt);
 });
 ui.select.addEventListener('change', () => {
     selectSong(ui.select.value);
