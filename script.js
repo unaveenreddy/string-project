@@ -25,16 +25,21 @@ let dragStartY = 0;
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
-// Musical scale — C major pentatonic, sounds good no matter which strings you pluck
+// Free play: C major pentatonic, sounds good no matter which strings you pluck
 const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
-const baseFreq = 130.81; // C3 — lowest string
+
+// Song mode: the strings are retuned to the notes the chosen song uses, lowest note on string A.
+let tuning = null;
 
 // Each string line gets a frequency
 let stringFrequencies = [];
 
 function getStringFrequency(lineIndex, totalLines) {
-    // Map line position to a musical frequency
-    // Top lines = higher pitch (like a guitar laid flat)
+    if (tuning) {
+        // Strings past the song's notes repeat them an octave higher, so every string stays in key
+        return tuning[lineIndex % tuning.length] * Math.pow(2, Math.floor(lineIndex / tuning.length));
+    }
+    // Map line position to a musical frequency, lowest string at the top
     const noteIndex = lineIndex % scale.length;
     const octave = Math.floor(lineIndex / scale.length);
     return scale[noteIndex] * Math.pow(2, octave) * 0.5;
@@ -65,7 +70,7 @@ function createPluckBuffer(frequency, sampleRate) {
 }
 
 // Pre-generate buffers for each string line (lazy — create on first use)
-const pluckBuffers = {};
+let pluckBuffers = {};
 
 function getPluckBuffer(lineIndex, totalLines) {
     const key = lineIndex;
@@ -257,6 +262,7 @@ function onPointerUp() {
         if (intensity > 0.05) {
             const totalLines = Math.floor(canvas.height / lineSpacing);
             playPluck(draggedPoint.stringIndex, totalLines, intensity, draggedPoint.x);
+            onStringPlayed(draggedPoint.stringIndex);
         }
     }
     isDragging = false;
@@ -297,6 +303,7 @@ function pluckString(stringIndex) {
 
 document.addEventListener('keydown', (e) => {
     if (e.repeat) return; // Ignore key held down
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // Leave browser shortcuts alone
 
     const key = e.key.toUpperCase();
     const totalLines = Math.floor(canvas.height / lineSpacing);
@@ -304,6 +311,7 @@ document.addEventListener('keydown', (e) => {
     for (let i = 0; i < totalLines; i++) {
         if (getStringLabel(i) === key) {
             pluckString(i);
+            onStringPlayed(i);
             break;
         }
     }
@@ -372,14 +380,27 @@ function draw() {
     }
     ctx.stroke();
 
-    // Draw string labels
+    // Song mode: the string to play next is drawn in the accent colour
+    const next = nextString();
+    if (next !== null && stringConstraints[next]) {
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (const c of stringConstraints[next]) {
+            ctx.moveTo(c.p1.x, c.p1.y);
+            ctx.lineTo(c.p2.x, c.p2.y);
+        }
+        ctx.stroke();
+    }
+
+    // Draw string labels; in song mode the song's own keys are dark and the next one is highlighted
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const totalLines = Math.floor(canvas.height / lineSpacing);
     for (let i = 0; i < totalLines; i++) {
         const y = (i + 1) * lineSpacing;
-        ctx.fillStyle = '#888';
+        ctx.fillStyle = i === next ? ACCENT : (song && i < tuning.length) ? '#3b3226' : song ? '#c9bfae' : '#888';
         ctx.fillText(getStringLabel(i), 5, y);
     }
 
@@ -396,10 +417,154 @@ function draw() {
     });
 }
 
-draw();
-
 window.addEventListener('resize', () => {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     init();
+    renderSongUI();
 });
+
+// --- Song mode ---
+
+const ACCENT = '#c0392b';
+const NOTE_STEPS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+function noteToFreq(name) {
+    const m = name.match(/^([A-G])([#b]?)(-?\d)$/);
+    const step = NOTE_STEPS[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+    const midi = (Number(m[3]) + 1) * 12 + step;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+let song = null;        // the chosen song, or null for free play
+let songStrings = [];   // the string index for each note of the song
+let songPos = 0;        // which note the player is on
+let listenTimers = [];  // pending notes while "Listen" plays the song
+let finished = false;
+
+const ui = {
+    select: document.getElementById('song'),
+    listen: document.getElementById('listen'),
+    track: document.getElementById('track'),
+    status: document.getElementById('status')
+};
+
+function nextString() {
+    if (!song || finished) return null;
+    return songStrings[songPos];
+}
+
+function retune() {
+    pluckBuffers = {};
+    const totalLines = Math.floor(canvas.height / lineSpacing);
+    stringFrequencies = [];
+    for (let i = 0; i < totalLines; i++) {
+        stringFrequencies.push(getStringFrequency(i, totalLines));
+        getPluckBuffer(i, totalLines);
+    }
+}
+
+function stopListening() {
+    listenTimers.forEach(clearTimeout);
+    listenTimers = [];
+    ui.listen.textContent = 'Listen';
+    ui.listen.setAttribute('aria-pressed', 'false');
+}
+
+function selectSong(id) {
+    stopListening();
+    song = SONGS.find(s => s.id === id) || null;
+    songPos = 0;
+    finished = false;
+    if (song) {
+        // One string per distinct pitch, sorted low to high
+        const pitches = [...new Set(song.notes.map(n => n[0]))].sort((a, b) => noteToFreq(a) - noteToFreq(b));
+        tuning = pitches.map(noteToFreq);
+        songStrings = song.notes.map(n => pitches.indexOf(n[0]));
+    } else {
+        tuning = null;
+        songStrings = [];
+    }
+    retune();
+    renderSongUI();
+}
+
+function onStringPlayed(i) {
+    if (!song || listenTimers.length || finished) return;
+    if (i !== songStrings[songPos]) {
+        ui.status.textContent = `That was ${getStringLabel(i)}. Press ${getStringLabel(songStrings[songPos])} next.`;
+        return;
+    }
+    songPos++;
+    if (songPos >= songStrings.length) {
+        finished = true;
+        renderSongUI();
+        ui.status.textContent = `Well played. That was ${song.title}. Press any song key to go again.`;
+        setTimeout(() => { if (finished) { finished = false; songPos = 0; renderSongUI(); } }, 2500);
+        return;
+    }
+    renderSongUI();
+}
+
+function listen() {
+    if (!song) return;
+    if (listenTimers.length) { stopListening(); songPos = 0; renderSongUI(); return; }
+    finished = false;
+    ui.listen.textContent = 'Stop';
+    ui.listen.setAttribute('aria-pressed', 'true');
+    const beatMs = 60000 / song.bpm;
+    let t = 300;
+    song.notes.forEach((note, k) => {
+        listenTimers.push(setTimeout(() => {
+            songPos = k;
+            pluckString(songStrings[k]);
+            renderSongUI();
+        }, t));
+        t += note[1] * beatMs;
+    });
+    listenTimers.push(setTimeout(() => { stopListening(); songPos = 0; renderSongUI(); }, t + 400));
+}
+
+function renderSongUI() {
+    if (!song) {
+        ui.track.innerHTML = '';
+        ui.listen.hidden = true;
+        ui.status.textContent = 'Free play: pluck any string, or press its letter.';
+        return;
+    }
+    ui.listen.hidden = false;
+    // Show the keys from the current note onwards, with a couple already played for context
+    const from = Math.max(0, songPos - 2);
+    const keys = songStrings.slice(from, from + 11).map((s, k) => {
+        const idx = from + k;
+        const cls = finished || idx < songPos ? 'done' : idx === songPos ? 'now' : '';
+        return `<span class="${cls}">${getStringLabel(s)}</span>`;
+    });
+    ui.track.innerHTML = keys.join('');
+    const total = songStrings.length;
+    if (!finished) {
+        ui.status.textContent = listenTimers.length
+            ? `Listening: ${song.title}`
+            : `${song.credit}. Note ${songPos + 1} of ${total}.`;
+    }
+}
+
+SONGS.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = s.title;
+    ui.select.appendChild(opt);
+});
+ui.select.addEventListener('change', () => {
+    selectSong(ui.select.value);
+    ui.select.blur(); // so letter keys pluck strings instead of jumping through the list
+});
+ui.listen.addEventListener('click', () => { listen(); ui.listen.blur(); });
+
+// After the song finishes, any of its keys starts it again from the top
+document.addEventListener('keydown', () => { if (finished) { finished = false; songPos = 0; renderSongUI(); } }, true);
+
+selectSong('');
+
+// Start drawing once the song state above exists
+draw();

@@ -7,3 +7,92 @@ body {
 canvas {
     display: block;
 }
+
+.panel {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    width: min(340px, calc(100vw - 72px));
+    padding: 14px 16px;
+    background: rgba(253, 245, 230, 0.94);
+    border: 1px solid #d9cdb8;
+    border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(60, 45, 20, 0.12);
+    font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
+    color: #3b3226;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.row label {
+    font-weight: bold;
+}
+
+select,
+button {
+    font: inherit;
+    color: inherit;
+    background: #fffaf0;
+    border-color: #cbbda4;
+    border-radius: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+}
+
+select {
+    flex: 1;
+    min-width: 0;
+}
+
+button[aria-pressed="true"] {
+    background: #c0392b;
+    border-color: #c0392b;
+    color: #fff;
+}
+
+select:focus-visible,
+button:focus-visible {
+    outline: 2px solid #c0392b;
+    outline-offset: 2px;
+}
+
+.track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 12px;
+}
+
+.track:empty {
+    display: none;
+}
+
+.track span {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 26px;
+    border: 1px solid #d9cdb8;
+    border-radius: 5px;
+    font-weight: bold;
+    background: #fffaf0;
+}
+
+.track span.done {
+    opacity: 0.35;
+}
+
+.track span.now {
+    background: #c0392b;
+    border-color: #c0392b;
+    color: #fff;
+}
+
+.status {
+    margin: 10px 0 0;
+    color: #6b5d48;
+}

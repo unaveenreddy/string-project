@@ -8,6 +8,16 @@
 </head>
 <body>
     <canvas id="canvas"></canvas>
+    <div class="panel" aria-label="Song player">
+        <div class="row">
+            <label for="song">Song</label>
+            <select id="song"><option value="">Free play</option></select>
+            <button id="listen" type="button" aria-pressed="false" hidden>Listen</button>
+        </div>
+        <div id="track" class="track" aria-label="Keys to press"></div>
+        <p id="status" class="status" aria-live="polite"></p>
+    </div>
+    <script src="songs.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
